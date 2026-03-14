@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Travel Timeline Pro</title>
+    <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+    <style>
+        :root {
+            --primary: #007aff;
+            --accent: #ff9500;
+            --bg: #f2f2f7;
+            --card-bg: #ffffff;
+            --text: #1c1c1e;
+            --border: #e5e5ea;
+            --danger: #ff3b30;
+            --success: #34c759;
+        }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); margin: 0; padding-bottom: 100px; }
+        
+        header { background: white; padding: 30px 20px; text-align: center; border-bottom: 1px solid var(--border); }
+        header h1 { margin: 0; font-size: 1.5rem; font-weight: 800; color: var(--primary); }
+
+        .container { max-width: 700px; margin: 20px auto; padding: 0 15px; }
+
+        /* ツールバー */
+        .toolbar { display: flex; gap: 10px; margin-bottom: 20px; overflow-x: auto; padding-bottom: 5px; -webkit-overflow-scrolling: touch; }
+        .btn-tool { white-space: nowrap; padding: 10px 15px; font-size: 0.85rem; flex-shrink: 0; }
+
+        /* スピナー */
+        #loading-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 255, 255, 0.85); display: none;
+            flex-direction: column; align-items: center; justify-content: center;
+            z-index: 9999; backdrop-filter: blur(8px);
+        }
+        .spinner {
+            width: 40px; height: 40px; border: 4px solid var(--border);
+            border-top: 4px solid var(--primary); border-radius: 50%;
+            animation: spin 0.8s linear infinite; margin-bottom: 15px;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .loading-text { font-weight: bold; color: var(--text); font-size: 0.95rem; }
+
+        /* 日程 */
+        .day-container { margin-bottom: 40px; }
+        .day-header { display: flex; align-items: center; gap: 15px; margin-bottom: 15px; }
+        .day-label { background: var(--text); color: white; padding: 5px 12px; border-radius: 8px; font-weight: bold; }
+        .day-config { font-size: 0.85rem; color: #8e8e93; display: flex; align-items: center; gap: 5px; }
+
+        /* タイムライン */
+        .spots-list { position: relative; padding-left: 20px; border-left: 2px solid var(--border); margin-left: 10px; min-height: 50px; }
+        .card-group { position: relative; margin-bottom: 25px; }
+        .card-group::before { 
+            content: ""; position: absolute; left: -25px; top: 22px; 
+            width: 10px; height: 10px; background: var(--primary); 
+            border-radius: 50%; border: 3px solid white; box-shadow: 0 0 0 2px var(--primary); 
+        }
+
+        .spot-card { 
+            background: var(--card-bg); border-radius: 16px; padding: 18px; 
+            box-shadow: 0 4px 12px rgba(0,0,0,0.06); transition: 0.2s;
+            user-select: none; -webkit-user-select: none; touch-action: nomination;
+        }
+
+        /* 長押しドラッグ用 */
+        .sortable-ghost { opacity: 0.2; background: var(--primary) !important; }
+        .sortable-chosen { box-shadow: 0 20px 40px rgba(0,0,0,0.2) !important; transform: scale(1.04); cursor: grabbing; }
+
+        .time-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+        .time-badge { font-weight: 800; font-size: 1.1rem; color: var(--primary); letter-spacing: -0.5px; }
+
+        .input-spot { width: 100%; border: none; font-size: 1.1rem; font-weight: bold; margin-bottom: 12px; border-bottom: 1px solid #f2f2f7; padding-bottom: 5px; outline: none; background: transparent; }
+        
+        .controls { display: flex; flex-wrap: wrap; gap: 15px; font-size: 0.85rem; color: #8e8e93; }
+        select { border: 1px solid var(--border); border-radius: 6px; padding: 4px; background: #f2f2f7; font-size: 0.85rem; outline: none; }
+
+        .move-row { margin: 15px 0; padding-left: 10px; color: var(--accent); font-weight: bold; font-size: 0.85rem; display: flex; align-items: center; gap: 8px; }
+
+        .btn { cursor: pointer; border: none; border-radius: 12px; font-weight: bold; transition: 0.2s; -webkit-tap-highlight-color: transparent; }
+        .btn:active { transform: scale(0.96); }
+        .btn-add-spot { width: 100%; padding: 12px; background: white; color: var(--primary); border: 2px solid var(--primary); margin-top: 10px; }
+        .btn-add-day { width: 100%; padding: 18px; background: var(--primary); color: white; font-size: 1rem; margin-top: 20px; box-shadow: 0 4px 15px rgba(0,122,255,0.3); }
+        .btn-delete { background: none; color: var(--danger); font-size: 0.75rem; opacity: 0.5; padding: 5px; }
+        
+        @media print { .toolbar, .btn, .btn-delete, .day-config input { display: none !important; } .container { max-width: 100%; } }
+    </style>
+</head>
+<body>
+
+<div id="loading-overlay">
+    <div class="spinner"></div>
+    <div class="loading-text">処理中...</div>
+</div>
+
+<header>
+    <h1>Travel Timeline</h1>
+</header>
+
+<div class="container">
+    <div class="toolbar">
+        <button class="btn btn-tool" style="background: var(--success); color: white;" onclick="saveToLocal()">💾 保存</button>
+        <button class="btn btn-tool" style="background: #5856d6; color: white;" onclick="exportJSON()">📤 書き出し</button>
+        <label class="btn btn-tool" style="background: #8e8e93; color: white; display: inline-block;">
+            📥 読み込み <input type="file" id="file-input" style="display:none" onchange="importJSON(this)">
+        </label>
+        <button class="btn btn-tool" style="background: var(--danger); color: white;" onclick="clearAll()">🗑️ 全削除</button>
+    </div>
+
+    <div id="days-wrapper"></div>
+    <button class="btn btn-add-day" onclick="addDay()">＋ 新しい日程を追加</button>
+</div>
+
+<script>
+    let dayCount = 0;
+
+    function getSelectHtml(type) {
+        let h = `<select class="${type}-h" onchange="calculateAll()">`;
+        for(let i=0; i<=12; i++) h += `<option value="${i}">${i}h</option>`;
+        h += `</select>`;
+        let m = `<select class="${type}-m" onchange="calculateAll()">`;
+        for(let i=0; i<60; i+=5) m += `<option value="${i}">${i}m</option>`;
+        m += `</select>`;
+        return h + m;
+    }
+
+    function addDay() {
+        dayCount++;
+        const wrapper = document.getElementById('days-wrapper');
+        const dayDiv = document.createElement('div');
+        dayDiv.className = 'day-container';
+        dayDiv.innerHTML = `
+            <div class="day-header">
+                <div class="day-label">DAY ${dayCount}</div>
+                <div class="day-config">
+                    🕒 開始: <input type="time" class="day-start-time" value="09:00" onchange="calculateAll()">
+                </div>
+                <button class="btn btn-delete" style="margin-left:auto" onclick="if(confirm('この日を削除しますか？')){this.closest('.day-container').remove(); calculateAll();}">日程削除</button>
+            </div>
+            <div class="spots-list"></div>
+            <button class="btn btn-add-spot" onclick="addSpot(this)">＋ 行き先を追加</button>
+        `;
+        wrapper.appendChild(dayDiv);
+
+        Sortable.create(dayDiv.querySelector('.spots-list'), {
+            animation: 150,
+            delay: 300, 
+            delayOnTouchOnly: true,
+            ghostClass: 'sortable-ghost',
+            chosenClass: 'sortable-chosen',
+            onStart: () => { if (navigator.vibrate) navigator.vibrate(20); },
+            onEnd: calculateAll
+        });
+
+        addSpot(dayDiv.querySelector('.btn-add-spot'));
+    }
+
+    function addSpot(btn) {
+        const list = btn.previousElementSibling;
+        const div = document.createElement('div');
+        div.className = 'card-group';
+        div.innerHTML = `
+            <div class="spot-card">
+                <div class="time-row">
+                    <div class="time-badge">00:00 〜 00:00</div>
+                    <button class="btn btn-delete" onclick="this.closest('.card-group').remove(); calculateAll();">削除</button>
+                </div>
+                <input type="text" class="input-spot" placeholder="場所・予定を入力">
+                <div class="controls">
+                    <div>⌛ 滞在: ${getSelectHtml('stay')}</div>
+                </div>
+            </div>
+            <div class="move-row">
+                <span>🚗 移動:</span> ${getSelectHtml('move')}
+            </div>
+        `;
+        list.appendChild(div);
+        calculateAll();
+    }
+
+    function calculateAll() {
+        const days = document.querySelectorAll('.day-container');
+        days.forEach((day, dIdx) => {
+            day.querySelector('.day-label').innerText = `DAY ${dIdx + 1}`;
+            let startTime = day.querySelector('.day-start-time').value;
+            let [h, m] = startTime.split(':').map(Number);
+            let currentTime = h * 60 + m;
+
+            const groups = day.querySelectorAll('.card-group');
+            groups.forEach((group, sIdx) => {
+                const badge = group.querySelector('.time-badge');
+                const stayH = parseInt(group.querySelector('.stay-h').value);
+                const stayM = parseInt(group.querySelector('.stay-m').value);
+                
+                let sh = Math.floor(currentTime / 60).toString().padStart(2, '0');
+                let sm = (currentTime % 60).toString().padStart(2, '0');
+                currentTime += (stayH * 60) + stayM;
+                let eh = Math.floor(currentTime / 60).toString().padStart(2, '0');
+                let em = (currentTime % 60).toString().padStart(2, '0');
+
+                badge.innerText = `${sh}:${sm} 〜 ${eh}:${em}`;
+
+                const moveH = parseInt(group.querySelector('.move-h').value);
+                const moveM = parseInt(group.querySelector('.move-m').value);
+                currentTime += (moveH * 60) + moveM;
+
+                group.querySelector('.move-row').style.visibility = (sIdx === groups.length - 1) ? 'hidden' : 'visible';
+            });
+        });
+    }
+
+    // --- データ・インポート/エクスポート ---
+    function getScheduleData() {
+        const data = [];
+        document.querySelectorAll('.day-container').forEach(day => {
+            const dayData = { startTime: day.querySelector('.day-start-time').value, spots: [] };
+            day.querySelectorAll('.card-group').forEach(group => {
+                dayData.spots.push({
+                    name: group.querySelector('.input-spot').value,
+                    stayH: group.querySelector('.stay-h').value,
+                    stayM: group.querySelector('.stay-m').value,
+                    moveH: group.querySelector('.move-h').value,
+                    moveM: group.querySelector('.move-m').value
+                });
+            });
+            data.push(dayData);
+        });
+        return data;
+    }
+
+    function saveToLocal() {
+        localStorage.setItem('shiori_v2_db', JSON.stringify(getScheduleData()));
+        alert('ブラウザに保存しました！');
+    }
+
+    function exportJSON() {
+        const data = getScheduleData();
+        const blob = new Blob([JSON.stringify(data, null, 2)], {type: 'application/json'});
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `trip_plan_${new Date().getTime()}.json`;
+        a.click();
+    }
+
+    function importJSON(input) {
+        const file = input.files[0];
+        if (!file) return;
+
+        const overlay = document.getElementById('loading-overlay');
+        const text = overlay.querySelector('.loading-text');
+        text.innerText = "読み込み中...";
+        overlay.style.display = 'flex';
+
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            try {
+                const data = JSON.parse(e.target.result);
+                if (!Array.isArray(data)) throw new Error("Format mismatch");
+
+                setTimeout(() => {
+                    renderFromData(data);
+                    overlay.style.display = 'none';
+                    input.value = "";
+                }, 700);
+            } catch (err) {
+                text.innerText = "❌ 読み込みに失敗しました";
+                setTimeout(() => {
+                    overlay.style.display = 'none';
+                    alert("ファイルの形式が正しくありません。");
+                    input.value = "";
+                }, 1200);
+            }
+        };
+        reader.onerror = () => {
+            overlay.style.display = 'none';
+            alert("読み込みエラーが発生しました。");
+        };
+        reader.readAsText(file);
+    }
+
+    function renderFromData(data) {
+        const wrapper = document.getElementById('days-wrapper');
+        wrapper.innerHTML = '';
+        dayCount = 0;
+        data.forEach(dayData => {
+            addDay();
+            const days = document.querySelectorAll('.day-container');
+            const currentDay = days[days.length - 1];
+            currentDay.querySelector('.day-start-time').value = dayData.startTime;
+            const spotList = currentDay.querySelector('.spots-list');
+            spotList.innerHTML = '';
+            dayData.spots.forEach(spot => {
+                addSpot(currentDay.querySelector('.btn-add-spot'));
+                const sCards = spotList.querySelectorAll('.card-group');
+                const last = sCards[sCards.length - 1];
+                last.querySelector('.input-spot').value = spot.name;
+                last.querySelector('.stay-h').value = spot.stayH;
+                last.querySelector('.stay-m').value = spot.stayM;
+                last.querySelector('.move-h').value = spot.moveH;
+                last.querySelector('.move-m').value = spot.moveM;
+            });
+        });
+        calculateAll();
+    }
+
+    function clearAll() {
+        if(confirm('すべてのデータを削除してリセットしますか？')) {
+            localStorage.removeItem('shiori_v2_db');
+            location.reload();
+        }
+    }
+
+    window.onload = () => {
+        const saved = localStorage.getItem('shiori_v2_db');
+        if (saved) {
+            try { renderFromData(JSON.parse(saved)); } 
+            catch(e) { addDay(); }
+        } else {
+            addDay();
+        }
+    };
+</script>
+
+</body>
+</html>
